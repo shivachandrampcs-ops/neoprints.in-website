@@ -1,0 +1,120 @@
+# ============================================================
+# azure-pipelines.yml – Neoprint.in CI/CD Pipeline
+# Deploys to Azure Static Web Apps on every push to main
+# ============================================================
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    exclude:
+      - README.md
+      - docs/*
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  azureSubscription: 'Neoprint-Azure-Service-Connection'   # Update with your service connection name
+  staticWebAppName: 'neoprint-static-webapp'               # Update with your Azure Static Web App name
+  resourceGroup: 'neoprint-rg'
+
+stages:
+
+# ──────────────────────────────────────────
+# STAGE 1: Build & Validate
+# ──────────────────────────────────────────
+- stage: Build
+  displayName: '🔨 Build & Validate'
+  jobs:
+  - job: Validate
+    displayName: 'Validate HTML & Assets'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+
+    - task: NodeTool@0
+      displayName: 'Install Node.js'
+      inputs:
+        versionSpec: '18.x'
+
+    - script: |
+        echo "✅ Listing project files..."
+        find . -type f | grep -v '.git' | sort
+      displayName: 'List project files'
+
+    - script: |
+        echo "✅ Checking HTML files exist..."
+        for f in index.html services.html portfolio.html contact.html; do
+          if [ -f "$f" ]; then
+            echo "✔ $f found"
+          else
+            echo "✘ $f MISSING" && exit 1
+          fi
+        done
+      displayName: 'Validate HTML files'
+
+    - script: |
+        echo "✅ Checking CSS and JS assets..."
+        [ -f "assets/css/style.css" ] && echo "✔ style.css found" || (echo "✘ style.css MISSING" && exit 1)
+        [ -f "assets/js/main.js" ]    && echo "✔ main.js found"   || (echo "✘ main.js MISSING" && exit 1)
+      displayName: 'Validate assets'
+
+    - task: CopyFiles@2
+      displayName: 'Copy files to staging'
+      inputs:
+        SourceFolder: '$(Build.SourcesDirectory)'
+        Contents: |
+          **/*.html
+          assets/**
+          staticwebapp.config.json
+        TargetFolder: '$(Build.ArtifactStagingDirectory)'
+
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish build artifact'
+      inputs:
+        PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+        ArtifactName: 'neoprint-website'
+        publishLocation: 'Container'
+
+# ──────────────────────────────────────────
+# STAGE 2: Deploy to Production
+# ──────────────────────────────────────────
+- stage: Deploy
+  displayName: '🚀 Deploy to Azure Static Web Apps'
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+  jobs:
+  - deployment: DeployProduction
+    displayName: 'Deploy to Production'
+    pool:
+      vmImage: 'ubuntu-latest'
+    environment: 'Production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - task: DownloadBuildArtifacts@1
+            displayName: 'Download build artifacts'
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'neoprint-website'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - task: AzureStaticWebApp@0
+            displayName: 'Deploy to Azure Static Web Apps'
+            inputs:
+              azure_static_web_apps_api_token: $(AZURE_STATIC_WEB_APPS_API_TOKEN)
+              app_location: '$(System.ArtifactsDirectory)/neoprint-website'
+              output_location: ''
+              skip_app_build: true
+
+          - script: |
+              echo "🎉 Deployment complete!"
+              echo "🌐 Live at: https://neoprint.in"
+            displayName: 'Deployment success message'

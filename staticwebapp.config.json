@@ -1,0 +1,15 @@
+{
+  "routes": [
+    { "route": "/services", "rewrite": "/services.html" },
+    { "route": "/portfolio", "rewrite": "/portfolio.html" },
+    { "route": "/contact", "rewrite": "/contact.html" }
+  ],
+  "responseOverrides": {
+    "404": { "rewrite": "/index.html", "statusCode": 200 }
+  },
+  "globalHeaders": {
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-XSS-Protection": "1; mode=block",
+    "Cache-Control": "public, max-age=86400"
+  }
+}
